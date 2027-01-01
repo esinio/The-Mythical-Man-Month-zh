@@ -38,7 +38,11 @@ jobs:
       - name: Build VitePress docs
         working-directory: src
         run: |
-          npm ci
+          if [ -f package-lock.json ] || [ -f npm-shrinkwrap.json ]; then
+            npm ci
+          else
+            npm install --no-audit --no-fund
+          fi
           npm run docs:build
 
       # 4. 登录 Docker Hub
