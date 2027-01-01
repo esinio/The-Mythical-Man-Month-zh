@@ -1,0 +1,76 @@
+name: Build and Push Docker Image
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      # 1. 拉取当前部署仓库（含 Dockerfile 和 nginx.conf）
+      - name: Checkout deploy repo
+        uses: actions/checkout@v4
+        with:
+          path: deploy
+
+      # 2. 从远程拉取目标文档仓库到 src/
+      - name: Checkout docs source repo
+        uses: actions/checkout@v4
+        with:
+          repository: Cactus-proj/The-Mythical-Man-Month-zh
+          path: src
+          fetch-depth: 1
+
+      # 3. 安装依赖并编译生成 src/docs/.vitepress/dist
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: src/package-lock.json
+
+      - name: Build VitePress docs
+        working-directory: src
+        run: |
+          npm ci
+          npm run docs:build
+
+      # 4. 登录 Docker Hub
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ secrets.DOCKERHUB_USERNAME }}/the-mythical-man-month-zh
+          tags: |
+            type=ref,event=branch
+            type=ref,event=tag
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      # 5. 以仓库根为上下文，把 deploy/Dockerfile 和 src/docs/.vitepress/dist 打包推送
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
